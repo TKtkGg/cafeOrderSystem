@@ -1,0 +1,208 @@
+package com.example.cafeordersystem.controller;
+
+import jakarta.validation.Valid;
+
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import com.example.cafeordersystem.entity.Product;
+import com.example.cafeordersystem.form.ProductForm;
+import com.example.cafeordersystem.service.ProductService;
+import com.example.cafeordersystem.type.ProductCategory;
+
+@Controller
+@RequestMapping("/admin/products")
+public class AdminProductController {
+	private final ProductService productService;
+
+	public AdminProductController(ProductService productService) {
+		this.productService = productService;
+	}
+
+	@GetMapping("")
+	public String showProductManagement(Model model) {
+		model.addAttribute("products", productService.getAllProducts());
+		model.addAttribute("productCount", productService.getProductCount());
+		model.addAttribute("activeProductCount", productService.getActiveProductCount());
+
+		return "admin/product_management";
+	}
+
+	@GetMapping("/new")
+	public String showCreateForm(Model model) {
+		model.addAttribute("productForm", new ProductForm());
+
+		prepareFormModel(model, false, null);
+
+		return "admin/product_form";
+	}
+
+	@PostMapping("/new")
+	public String createProduct(
+			@Valid @ModelAttribute("productForm") ProductForm productForm,
+			BindingResult bindingResult,
+			Model model,
+			RedirectAttributes redirectAttributes) {
+
+		if (bindingResult.hasErrors()) {
+			prepareFormModel(model, false, null);
+
+			return "admin/product_form";
+		}
+
+		try {
+			Product savedProduct = productService.createProduct(productForm);
+			redirectAttributes.addFlashAttribute(
+					"successMessage",
+					"商品ID" + savedProduct.getId() + "を登録しました。");
+
+			return "redirect:/admin/products";
+		} catch (IllegalArgumentException ex) {
+			bindingResult.rejectValue(
+					"name",
+					"duplicate",
+					ex.getMessage());
+
+			prepareFormModel(model, false, null);
+
+			return "admin/product_form";
+		} catch (DataIntegrityViolationException ex) {
+			bindingResult.reject(
+					"databaseError",
+					"商品を登録できませんでした。商品名の重複や入力内容を確認してください。");
+
+			prepareFormModel(model, false, null);
+
+			return "admin/product_form";
+		}
+	}
+
+	@GetMapping("/{id}/edit")
+	public String showEditForm(
+			@PathVariable("id") Long id,
+			Model model,
+			RedirectAttributes redirectAttributes) {
+		try {
+			Product product = productService.getActiveProductById(id);
+
+			model.addAttribute("productForm", ProductForm.formProduct(product));
+
+			prepareFormModel(model, true, id);
+
+			return "admin/product_form";
+		} catch (IllegalStateException ex) {
+			redirectAttributes.addFlashAttribute(
+					"errorMessage",
+					"指定された商品が見つかりません。");
+
+			return "redirect:/admin/products";
+		}
+	}
+
+	@PostMapping("/{id}/edit")
+	public String updateProduct(
+			@PathVariable("id") Long id,
+			@Valid @ModelAttribute("productForm") ProductForm productForm,
+			BindingResult bindingResult,
+			Model model,
+			RedirectAttributes redirectAttributes) {
+		if (bindingResult.hasErrors()) {
+			prepareFormModel(model, true, id);
+
+			return "admin/product_form";
+		}
+
+		try {
+			productService.updateProduct(id, productForm);
+			redirectAttributes.addFlashAttribute(
+					"successMessage",
+					"商品情報を更新しました。");
+
+			return "redirect:/admin/products";
+		} catch (IllegalArgumentException ex) {
+			bindingResult.rejectValue("name", "duplicate", ex.getMessage());
+			prepareFormModel(model, true, id);
+
+			return "admin/product_form";
+		} catch (IllegalStateException ex) {
+			redirectAttributes.addFlashAttribute(
+					"errorMessage",
+					"編集対象の商品が見つかりません。");
+
+			return "redirect:/admin/products";
+		} catch (DataIntegrityViolationException ex) {
+			bindingResult.reject(
+					"databaseError",
+					"商品を更新できませんでした。入力内容を確認してください。");
+
+			prepareFormModel(model, true, id);
+
+			return "admin/product_form";
+		}
+	}
+
+	@PostMapping("/{id}/toggle")
+	public String toggleActive(
+			@PathVariable("id") Long id,
+			RedirectAttributes redirectAttributes) {
+		try {
+			boolean active = productService.toggleActive(id);
+
+			if (active) {
+				redirectAttributes.addFlashAttribute(
+						"successMessage",
+						"商品を販売再開しました。");
+			} else {
+				redirectAttributes.addFlashAttribute(
+						"successMessage",
+						"商品を販売停止しました。");
+			}
+		} catch (IllegalStateException ex) {
+			redirectAttributes.addFlashAttribute(
+					"errorMessage",
+					"指定された商品が見つかりません。");
+		}
+		return "redirect:/admin/products";
+	}
+
+	private void prepareFormModel(
+			Model model,
+			boolean editing,
+			Long productId) {
+
+		model.addAttribute(
+				"editing",
+				editing);
+
+		model.addAttribute(
+				"productId",
+				productId);
+
+		model.addAttribute(
+				"categories",
+				ProductCategory.values());
+
+		if (editing) {
+
+			model.addAttribute(
+					"formAction",
+					"/admin/products/"
+							+ productId
+							+ "/edit");
+
+		} else {
+
+			model.addAttribute(
+					"formAction",
+					"/admin/products/new");
+		}
+	}
+}
